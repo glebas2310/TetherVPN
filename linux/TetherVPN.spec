@@ -8,7 +8,8 @@ analysis = Analysis(
     [str(root / "proxy_switcher_linux.py")],
     pathex=[str(root)],
     datas=[(str(root / "app_icon.png"), ".")] + collect_data_files("customtkinter"),
-    hiddenimports=["pystray._xorg", "PIL.ImageTk"],
+    # Pillow's native ImageTk bridge loads _tkinter_finder at runtime.
+    hiddenimports=["pystray._xorg", "PIL.ImageTk", "PIL._imagingtk", "PIL._tkinter_finder"],
 )
 
 exe = EXE(
