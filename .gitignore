@@ -1,0 +1,5 @@
+/linux/.venv/
+/linux/build/
+/linux/dist/
+__pycache__/
+*.py[cod]

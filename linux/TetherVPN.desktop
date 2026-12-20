@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=TetherVPN
+Comment=Configure a proxy connection to your phone
+Comment[ru]=Настройка подключения к прокси на телефоне
+Exec=TetherVPN
+Icon=tethervpn
+Categories=Network;
+Terminal=false

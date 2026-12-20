@@ -1,0 +1,83 @@
+name: Build TetherVPN for Linux x86_64
+
+on:
+  push:
+    branches: [linux]
+    tags: ['linux-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Match the glibc 2.36 and Python 3.11 baseline of RED OS 8.
+    runs-on: ubuntu-24.04
+    container: debian:bookworm-slim
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build and desktop tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git python3-venv python3-tk libpython3.11 binutils \
+            xvfb xauth fonts-dejavu-core desktop-file-utils dbus-daemon dbus-bin \
+            libglib2.0-bin gsettings-desktop-schemas libkf5config-bin
+          useradd --create-home builder
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: linux
+
+      - name: Build portable executable and run tests as a regular user
+        run: |
+          cd linux
+          chown builder:builder .
+          runuser -u builder -- env HOME=/home/builder bash -eu <<'TEST'
+          bash build_linux.sh
+          .venv/bin/python -m unittest discover -s tests -v
+          PYTHONPATH=. dbus-run-session -- .venv/bin/python tests/desktop_roundtrip.py
+          package="$HOME/TetherVPN package"
+          mkdir "$package"
+          tar -xzf dist/TetherVPN-linux-x86_64.tar.gz -C "$package"
+          export XDG_DATA_HOME="$HOME/Test data"
+          cd "$HOME"
+          timeout 30s "$package/TetherVPN" --smoke-test
+          timeout 30s xvfb-run -a -s "-screen 0 1366x768x24" "$package/TetherVPN" --gui-test
+          "$package/install_launcher.sh"
+          desktop-file-validate "$XDG_DATA_HOME/applications/TetherVPN.desktop"
+          test -x "$XDG_DATA_HOME/tethervpn/TetherVPN"
+          TEST
+          cd dist
+          sha256sum TetherVPN-linux-x86_64.tar.gz | tee TetherVPN-linux-x86_64.tar.gz.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: TetherVPN-linux-x86_64
+          path: linux/dist/TetherVPN-linux-x86_64.tar.gz*
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'linux-v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: TetherVPN-linux-x86_64
+      - name: Publish the tested Linux archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c TetherVPN-linux-x86_64.tar.gz.sha256
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --latest=false --title "TetherVPN для Linux x86_64 ($GITHUB_REF_NAME)" \
+            --notes "Распакуйте архив и запустите TetherVPN от обычного пользователя. [Инструкция для РЕД ОС 8](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/linux/README_RU.md)." \
+            TetherVPN-linux-x86_64.tar.gz TetherVPN-linux-x86_64.tar.gz.sha256
